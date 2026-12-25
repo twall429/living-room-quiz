@@ -1,0 +1,104 @@
+/* Living Room Quiz: shared look for the TV and phone screens */
+:root {
+  --ink: #15121f;
+  --blue: #2f6bff;
+  --blue-dark: #1d4fd6;
+  --pink: #ff4fa3;
+  --pink-dark: #d92f82;
+  --yellow: #ffc928;
+  --yellow-dark: #e6a800;
+  --green: #22c46b;
+  --red: #ff5a4e;
+  --paper: #fffaf0;
+  --line: 4px;
+  --shadow: 0 6px 0 var(--ink);
+  --title: "Lilita One", "Arial Black", Impact, sans-serif;
+  --body: "Rubik", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--body);
+  color: var(--ink);
+  background: var(--blue);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .4s;
+}
+body.pink { background: var(--pink); }
+body.yellow { background: var(--yellow); }
+body.blue { background: var(--blue); }
+
+/* subtle dotted pattern behind everything */
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image: radial-gradient(rgba(255,255,255,.16) 2px, transparent 2.5px);
+  background-size: 28px 28px;
+}
+body > * { position: relative; z-index: 1; }
+
+h1, h2, h3, .title { font-family: var(--title); font-weight: 400; letter-spacing: .5px; margin: 0; }
+
+.card {
+  background: var(--paper);
+  border: var(--line) solid var(--ink);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+}
+
+button, .btn {
+  font-family: var(--title);
+  font-size: 1.15rem;
+  letter-spacing: .5px;
+  color: var(--ink);
+  background: #fff;
+  border: var(--line) solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 5px 0 var(--ink);
+  padding: .55em 1.1em;
+  cursor: pointer;
+  transition: transform .08s, box-shadow .08s, filter .15s;
+  text-decoration: none;
+  display: inline-block;
+}
+button:hover, .btn:hover { filter: brightness(1.05); }
+button:active, .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 5px solid #fff; outline-offset: 3px;
+}
+button:disabled { opacity: .45; cursor: default; transform: none; box-shadow: 0 5px 0 var(--ink); }
+button.go { background: var(--green); }
+button.warn { background: var(--red); color: #fff; }
+button.yellow, .btn.yellow { background: var(--yellow); }
+button.pink { background: var(--pink); color: #fff; }
+button.small { font-size: .95rem; padding: .35em .8em; border-width: 3px; box-shadow: 0 3px 0 var(--ink); border-radius: 12px; }
+
+input, select, textarea {
+  font-family: var(--body);
+  font-size: 1.1rem;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  padding: .5em .7em;
+  background: #fff;
+  color: var(--ink);
+}
+
+/* answer colours: plain coloured tiles with a letter. No shapes. */
+.a0 { --a: #ff5a4e; } .a1 { --a: #2f9bff; } .a2 { --a: #ffb21e; } .a3 { --a: #22c46b; }
+.a4 { --a: #a259ff; } .a5 { --a: #ff8a3d; } .a6 { --a: #12c2c9; }
+
+.letter {
+  font-family: var(--title);
+  display: inline-grid; place-items: center;
+  width: 1.7em; height: 1.7em; flex: none;
+  background: #fff; border: 3px solid var(--ink); border-radius: 10px;
+}
+
+.creature { display: inline-block; flex: none; }
+.creature svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.wiggle { animation: wiggle 1.6s ease-in-out infinite; }
+@keyframes wiggle { 0%,100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.hidden { display: none !important; }
