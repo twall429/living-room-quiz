@@ -1,23 +1,23 @@
 # Living Room Quiz
 
-A party quiz for one room. The TV shows the game and everyone answers on their phone. No app and no accounts.
+A party quiz for one room. A laptop, iPad or phone hosts the game, the TV shows it, and everyone answers on their phone. No app and no accounts.
 
 ## Play
 
-1. On the TV (or a computer plugged into it), open the website and choose **This is the TV**, or go straight to `/tv.html`.
-2. On phones, scan the QR code, or open the website and type the code on the TV.
-3. Tap your name, or add yourself with **I'm not on the list**.
-4. Press **Start game** on the TV.
+1. **Host** (laptop, iPad or phone): open the website and choose **Host a game**, or go to `/host.html`. Keep this page open and on screen while you play, because it runs the game. If it gets refreshed, choose **Carry on**.
+2. **TV**, either way:
+   - open the website in the TV's browser, choose **This is a TV** and enter the code, or
+   - share the host's screen to the TV.
+3. **Players:** scan the QR code, or open the website and enter the code. Tap your name, or add yourself with **I'm not on the list**.
+4. Press **Start game** on the host.
 
-**One link for every game night:** on the TV, choose **Change code** and pick your own, such as `our-house`. The link `<website>/?g=our-house` then stays the same.
-
-Keep the TV page open while you play, because it runs the game. If it gets refreshed, choose **Carry on**.
+**Same link every game night:** on the host, choose **Change code** and pick your own, such as `our-house`. Then the player link is always `<website>/?g=our-house` and the TV link is `<website>/tv.html?g=our-house`.
 
 ## Questions
 
-Choose **Edit questions** on the TV page. Questions and names are saved in that browser only. To move questions to another device, use **Save to a file** and **Load from a file**.
+Choose **Edit questions** on the host page. Questions and names are saved in that browser only. To move questions to another device, use **Save to a file** and **Load from a file**.
 
-Committing the saved file here as `questions.json` makes it the starting list on any new TV. If this repository is public, anyone can read that file, answers included.
+Committing the saved file here as `questions.json` makes it the starting list on any new host. If this repository is public, anyone can read that file, answers included.
 
 ## Scoring
 
@@ -26,6 +26,14 @@ Committing the saved file here as `questions.json` makes it the starting list on
 
 ## How it works
 
-Plain HTML, CSS and JavaScript on GitHub Pages, with no build step. `tv.html` and `js/tv.js` run the game. `index.html` and `js/play.js` are the phone page. Phones connect directly to the TV page with WebRTC, using [PeerJS](https://peerjs.com) and its free public service to make the introduction, so everyone needs internet access.
+Plain HTML, CSS and JavaScript on GitHub Pages, with no build step. GitHub only serves the files; the host page runs the game.
+
+| Page | Code | What it does |
+| --- | --- | --- |
+| `host.html` | `js/host.js` | Game, scoring, timers and question editor |
+| `tv.html` | `js/tv.js` | Display only |
+| `index.html` | `js/play.js` | Players' phones |
+
+`js/screen.js` draws the big screen for both the host and the TV. Devices connect directly to the host with WebRTC, using [PeerJS](https://peerjs.com) and its free public service to make the introduction, so everyone needs internet access.
 
 Includes PeerJS (MIT) and qrcode-generator by Kazuhiko Arase (MIT).

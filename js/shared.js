@@ -1,4 +1,4 @@
-/* Living Room Quiz: helpers shared by the TV (tv.html) and phone (index.html) pages. */
+/* Living Room Quiz: helpers shared by the host, TV and phone pages. */
 (function () {
   const LRQ = {};
 
@@ -117,12 +117,62 @@
     return { type, text: q.text.trim(), options: opts, correct: type === 'right' ? correct : null, seconds };
   };
 
-  // Uses PeerJS's free public service to introduce phones to the TV. On localhost only, ?ps=PORT uses a local one for testing.
+  // Uses PeerJS's free public service to introduce phones and TVs to the host. On localhost only, ?ps=PORT uses a local one for testing.
   LRQ.peerOptions = function () {
     const port = Number(new URLSearchParams(location.search).get('ps'));
     if (port && location.hostname === 'localhost') return { host: 'localhost', port, path: '/', secure: false, config: { iceServers: [] } };
     return {};
   };
+
+  /* A phone's or TV's connection to the host. It keeps itself alive and reconnects by itself.
+     opts: hello() -> first message, onMsg(m), onLost() -> trying again, onMissing() -> true to give up on this code */
+  LRQ.Link = function (opts) {
+    let peer = null, conn = null, attempt = 0, retry = null, watchdog = null, stopped = true, lastBeat = 0, code = '';
+
+    function connect() {
+      clearTimeout(retry); clearTimeout(watchdog);
+      const n = ++attempt;             // anything from an older attempt is ignored
+      if (peer) { try { peer.destroy(); } catch (e) {} }
+      conn = null; stopped = false;
+      peer = new Peer(LRQ.peerOptions());
+      peer.on('open', () => {
+        if (n !== attempt) return;
+        const c = conn = peer.connect(LRQ.PREFIX + code, { reliable: true });
+        c.on('open', () => { if (n === attempt) { lastBeat = Date.now(); c.send(opts.hello()); } });
+        c.on('data', m => {
+          if (n !== attempt) return;
+          clearTimeout(watchdog); lastBeat = Date.now();
+          if (m && typeof m === 'object') opts.onMsg(m);
+        });
+        c.on('close', () => { if (n === attempt) again(); });
+      });
+      peer.on('error', e => {
+        if (n !== attempt) return;
+        if (e.type === 'peer-unavailable' && opts.onMissing()) stop(); else again();
+      });
+      watchdog = setTimeout(() => { if (n === attempt) again(); }, 12000);
+    }
+    function again() {
+      if (stopped) return;
+      opts.onLost();
+      clearTimeout(retry); clearTimeout(watchdog);
+      retry = setTimeout(connect, 1500);
+    }
+    function stop() { stopped = true; attempt++; clearTimeout(retry); clearTimeout(watchdog); if (peer) { try { peer.destroy(); } catch (e) {} } conn = null; }
+    function send(m) { if (conn && conn.open) { conn.send(m); return true; } return false; }
+
+    // Both sides send a small "still here" message. If the host goes quiet, reconnect.
+    setInterval(() => {
+      if (stopped || !conn || !conn.open) return;
+      if (lastBeat && Date.now() - lastBeat > 12000) { opts.onLost(); connect(); } else send({ t: 'beat' });
+    }, 3000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !stopped && (!conn || !conn.open || Date.now() - lastBeat > 6000)) connect();
+    });
+
+    return { start(c) { code = c; connect(); }, again: connect, stop, send };
+  };
+  LRQ.canConnect = () => typeof Peer !== 'undefined' && typeof RTCPeerConnection !== 'undefined';
 
   window.LRQ = LRQ;
 })();

@@ -1,4 +1,4 @@
-/* Living Room Quiz: the phone page. It only shows what the TV sends and sends back taps. */
+/* Living Room Quiz: the phone page. It only shows what the host sends and sends back taps. */
 (function () {
   const { esc, creature, cleanName, cleanCode, LETTERS } = LRQ;
   const app = document.getElementById('app'), net = document.getElementById('net');
@@ -12,53 +12,32 @@
   if (!pid) { pid = LRQ.randomId(); mem.set('pid', pid); }
 
   let code = cleanCode(new URLSearchParams(location.search).get('g'));
-  let peer = null, conn = null, attempt = 0, retry = null, watchdog = null;
-  let view = 'code', names = [], state = null, endsAt = 0, stopped = false, sentFor = -1, lastBeat = 0;
+  let view = 'code', names = [], state = null, endsAt = 0, sentFor = -1;
 
   /* ---------- connection ---------- */
-  function connect() {
-    clearTimeout(retry); clearTimeout(watchdog);
-    const n = ++attempt;             // anything from an older attempt is ignored
-    if (peer) { try { peer.destroy(); } catch (e) {} }
-    conn = null; stopped = false;
-    if (typeof Peer === 'undefined') return showCode('Could not load the game. Check your internet and refresh.');
-    if (!state && view !== 'pick') { view = 'wait'; screen('Finding the game…', 'Code ' + code); }
-    peer = new Peer(LRQ.peerOptions());
-    peer.on('open', () => {
-      if (n !== attempt) return;
-      const c = conn = peer.connect(LRQ.PREFIX + code, { reliable: true });
-      c.on('open', () => { if (n === attempt) { lastBeat = Date.now(); c.send({ t: 'hello', pid }); } });
-      c.on('data', m => { if (n === attempt) { clearTimeout(watchdog); lastBeat = Date.now(); net.classList.add('hidden'); onMsg(m); } });
-      c.on('close', () => { if (n === attempt) again(); });
-    });
-    peer.on('error', e => {
-      if (n !== attempt) return;
-      if (e.type === 'peer-unavailable' && !state) { stop(); showCode(`No game found with code "${code}". Check the TV and try again.`); }
-      else again();
-    });
-    watchdog = setTimeout(() => { if (n === attempt) again(); }, 12000);
-  }
-  function again() {
-    if (stopped) return;
-    if (state || view === 'pick') net.classList.remove('hidden');
-    else if (view === 'wait') screen('Still trying…', 'Make sure your phone is on the same Wi-Fi as the TV.', true);
-    clearTimeout(retry); clearTimeout(watchdog);
-    retry = setTimeout(connect, 1500);
-  }
-  function stop() { stopped = true; attempt++; clearTimeout(retry); clearTimeout(watchdog); if (peer) { try { peer.destroy(); } catch (e) {} } conn = null; net.classList.add('hidden'); }
-  function send(m) { if (conn && conn.open) { conn.send(m); return true; } return false; }
-
-  // The TV sends a small "still here" message every few seconds. If they stop, reconnect.
-  setInterval(() => {
-    if (stopped || !conn || !conn.open) return;
-    if (lastBeat && Date.now() - lastBeat > 12000) connect(); else send({ t: 'beat' });
-  }, 3000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !stopped && code && view !== 'code' && (!conn || !conn.open || Date.now() - lastBeat > 6000)) connect();
+  const link = LRQ.Link({
+    hello: () => ({ t: 'hello', pid }),
+    onMsg: m => { net.classList.add('hidden'); onMsg(m); },
+    onLost: () => {
+      if (view === 'game' || view === 'pick' || view === 'new') net.classList.remove('hidden');
+      else if (view === 'wait') screen('Still trying…', 'Make sure your phone is on the same Wi-Fi as the host.', true);
+    },
+    onMissing: () => {
+      if (state) return false;       // mid-game: the host probably refreshed, so keep trying
+      net.classList.add('hidden');
+      showCode(`No game found with code "${code}". Is the host page open?`);
+      return true;
+    }
   });
+  const send = m => link.send(m);
+  function connect() {
+    if (!LRQ.canConnect()) return showCode('Could not load the game. Check your internet and refresh.');
+    if (!state && view !== 'pick') { view = 'wait'; screen('Finding the game…', 'Code ' + code); }
+    link.start(code);
+  }
+  function stop() { link.stop(); net.classList.add('hidden'); }
 
   function onMsg(m) {
-    if (!m || typeof m !== 'object' || m.t === 'beat') return;
     if (m.t === 'pick') { state = null; names = m.names || []; if (view !== 'new') showPick(); }
     else if (m.t === 'nope') { state = null; names = m.names || []; showPick(m.why); }
     else if (m.t === 'joined') { pid = m.pid; mem.set('pid', pid); }
@@ -75,10 +54,10 @@
   function showCode(err) {
     view = 'code'; state = null; document.body.className = 'blue';
     app.innerHTML = `<div class="mid"><div class="wiggle">${creature('hello', '6rem')}</div><div class="big">Living Room Quiz</div>
-      <form class="card panel" id="f"><h2>Enter the code on the TV</h2>
+      <form class="card panel" id="f"><h2>Enter the game code</h2>
       <input id="code" value="${esc(code)}" maxlength="24" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Game code">
       ${err ? `<div class="err" role="alert">${esc(err)}</div>` : ''}<button class="go">Join</button></form>
-      <a class="btn yellow" href="tv.html">📺 This is the TV</a></div>`;
+      <div class="ways"><a class="btn" href="tv.html">📺 This is a TV</a><a class="btn yellow" href="host.html">Host a game</a></div></div>`;
     document.getElementById('f').onsubmit = e => {
       e.preventDefault();
       const c = cleanCode(document.getElementById('code').value); if (!c) return;
@@ -130,7 +109,7 @@
     document.body.className = s.phase === 'question' || s.phase === 'reveal' ? (q.type === 'right' ? 'yellow' : 'pink') : 'blue';
     let html;
     if (s.phase === 'lobby') {
-      html = `<div class="mid"><div class="wiggle">${creature(me.name, '9rem')}</div><div class="big">You're in, ${esc(me.name)}!</div><div class="sub">Watch the TV. The game starts soon.</div></div><button class="link" id="leave">That's not me</button>`;
+      html = `<div class="mid"><div class="wiggle">${creature(me.name, '9rem')}</div><div class="big">You're in, ${esc(me.name)}!</div><div class="sub">Watch the big screen. The game starts soon.</div></div><button class="link" id="leave">That's not me</button>`;
     } else if (s.phase === 'question') {
       const picked = s.choice != null ? s.choice : (sentFor === q.qi ? s.pending : null);
       const locked = picked != null;
