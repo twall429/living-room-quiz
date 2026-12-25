@@ -20,7 +20,7 @@
     onMsg: m => { net.classList.add('hidden'); onMsg(m); },
     onLost: () => {
       if (view === 'game' || view === 'pick' || view === 'new') net.classList.remove('hidden');
-      else if (view === 'wait') screen('Still trying…', 'Make sure your phone is on the same Wi-Fi as the host.', true);
+      else if (view === 'wait') screen('Still trying…', 'Keep the host page open and on screen.', true);
     },
     onMissing: () => {
       if (state) return false;       // mid-game: the host probably refreshed, so keep trying

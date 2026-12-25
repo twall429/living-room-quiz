@@ -8,6 +8,8 @@
   LRQ.MAX_PLAYERS = 40;
   LRQ.MAX_QUESTIONS = 200;
   LRQ.MAX_OPTIONS = 7;
+  LRQ.BEAT_MS = 4000;        // how often devices say "still here"
+  LRQ.QUIET_MS = 13000;      // how long a silence means the connection is gone
   LRQ.LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
   // Usernames and questions are always shown as plain text, never as HTML.
@@ -128,51 +130,77 @@
      opts: hello() -> first message, onMsg(m), onLost() -> trying again, onMissing() -> true to give up on this code */
   LRQ.Link = function (opts) {
     let peer = null, conn = null, attempt = 0, retry = null, watchdog = null, stopped = true, lastBeat = 0, code = '';
+    let useRelay = typeof RTCPeerConnection === 'undefined';      // some TVs can't make direct links at all
 
     function connect() {
       clearTimeout(retry); clearTimeout(watchdog);
       const n = ++attempt;             // anything from an older attempt is ignored
-      if (peer) { try { peer.destroy(); } catch (e) {} }
-      conn = null; stopped = false;
-      peer = new Peer(LRQ.peerOptions());
-      peer.on('open', () => {
-        if (n !== attempt) return;
-        const c = conn = peer.connect(LRQ.PREFIX + code, { reliable: true });
-        c.on('open', () => { if (n === attempt) { lastBeat = Date.now(); c.send(opts.hello()); } });
+      drop(); stopped = false;
+
+      function use(c) {
+        conn = c;
+        const mine = () => n === attempt && c === conn;
+        c.on('open', () => { if (mine()) { lastBeat = Date.now(); c.send(opts.hello()); } });
         c.on('data', m => {
-          if (n !== attempt) return;
+          if (!mine()) return;
           clearTimeout(watchdog); lastBeat = Date.now();
           if (m && typeof m === 'object') opts.onMsg(m);
         });
-        c.on('close', () => { if (n === attempt) again(); });
-      });
-      peer.on('error', e => {
-        if (n !== attempt) return;
-        if (e.type === 'peer-unavailable' && opts.onMissing()) stop(); else again();
-      });
-      watchdog = setTimeout(() => { if (n === attempt) again(); }, 12000);
+        c.on('close', () => { if (mine()) again(); });
+      }
+      function missing() { if (opts.onMissing()) stop(); else again(); }
+
+      // First choice: a direct link. If it isn't open quickly, use the relay from then on.
+      function direct() {
+        peer = new Peer(LRQ.peerOptions());
+        peer.on('open', () => { if (n === attempt && !conn) use(peer.connect(LRQ.PREFIX + code, { reliable: true })); });
+        peer.on('error', e => {
+          if (n !== attempt || peer === null) return;
+          if (e.type === 'peer-unavailable') missing();         // also while the relay is still waiting for an answer
+          else if (!conn || (!conn.open && !conn.relay)) relay();
+        });
+        watchdog = setTimeout(() => { if (n === attempt && !(conn && conn.open)) relay(); }, 4000);
+      }
+      function relay() {
+        useRelay = true;
+        clearTimeout(watchdog);
+        conn = null;
+        use(LRQ.RelayGuest(code));
+        const c = conn;
+        c.on('data', () => { if (c === conn && peer) { const p = peer; peer = null; try { p.destroy(); } catch (e) {} } });
+        // Reached the relay but the host never answered: there is no game with this code.
+        c.on('open', () => { clearTimeout(watchdog); watchdog = setTimeout(() => { if (n === attempt && c === conn) missing(); }, 11000); });
+        watchdog = setTimeout(() => { if (n === attempt && c === conn) again(); }, 14000);
+      }
+      if (useRelay) relay(); else direct();
+    }
+    function drop() {
+      const c = conn, p = peer; conn = null; peer = null;
+      if (c && c.relay) c.close();
+      if (p) { try { p.destroy(); } catch (e) {} }
     }
     function again() {
       if (stopped) return;
+      attempt++;
       opts.onLost();
       clearTimeout(retry); clearTimeout(watchdog);
       retry = setTimeout(connect, 1500);
     }
-    function stop() { stopped = true; attempt++; clearTimeout(retry); clearTimeout(watchdog); if (peer) { try { peer.destroy(); } catch (e) {} } conn = null; }
+    function stop() { stopped = true; attempt++; clearTimeout(retry); clearTimeout(watchdog); drop(); }
     function send(m) { if (conn && conn.open) { conn.send(m); return true; } return false; }
 
     // Both sides send a small "still here" message. If the host goes quiet, reconnect.
     setInterval(() => {
       if (stopped || !conn || !conn.open) return;
-      if (lastBeat && Date.now() - lastBeat > 12000) { opts.onLost(); connect(); } else send({ t: 'beat' });
-    }, 3000);
+      if (lastBeat && Date.now() - lastBeat > LRQ.QUIET_MS) { opts.onLost(); connect(); } else send({ t: 'beat' });
+    }, LRQ.BEAT_MS);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && !stopped && (!conn || !conn.open || Date.now() - lastBeat > 6000)) connect();
+      if (document.visibilityState === 'visible' && !stopped && (!conn || !conn.open || Date.now() - lastBeat > LRQ.BEAT_MS * 2)) connect();
     });
 
     return { start(c) { code = c; connect(); }, again: connect, stop, send };
   };
-  LRQ.canConnect = () => typeof Peer !== 'undefined' && typeof RTCPeerConnection !== 'undefined';
+  LRQ.canConnect = () => typeof Peer !== 'undefined' && typeof WebSocket !== 'undefined' && !!(window.crypto && crypto.subtle);
 
   window.LRQ = LRQ;
 })();

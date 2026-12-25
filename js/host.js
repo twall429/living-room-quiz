@@ -41,27 +41,42 @@
     return [...G.players.values()].sort((a, b) => b[key] - a[key] || a.name.localeCompare(b.name));
   }
 
-  /* ---------- connection to phones (PeerJS / WebRTC) ---------- */
-  let peer = null, peerReady = false, idTries = 0;
+  /* ---------- connection to phones and TVs (direct through PeerJS, or the backup relay) ---------- */
+  let peer = null, relay = null, peerReady = false, idTries = 0;
+  const conns = new Set();   // every connected phone and TV, direct or relayed
+
+  function accept(conn) {
+    conns.add(conn); conn.lastSeen = Date.now();
+    conn.on('data', d => { conn.lastSeen = Date.now(); try { handle(conn, d); } catch (e) { console.error(e); } });
+    conn.on('close', () => dropped(conn));
+    conn.on('error', () => dropped(conn));
+  }
+
+  function startRelay() {
+    if (relay && relay.code === room) return;
+    if (relay) relay.stop();
+    relay = LRQ.RelayHost(room, {
+      onConnection: accept,
+      onReady: cs => { renderStatus(); cs.forEach(c => { const p = playerFor(c); if (p) sendState(p); else if (tvs.has(c)) send(c, tvView()); }); },
+      onDown: () => renderStatus()
+    });
+    relay.code = room;
+  }
 
   function startPeer() {
     if (peer) { try { peer.destroy(); } catch (e) {} }
-    peerReady = false; renderStatus();
+    peerReady = false; startRelay(); renderStatus();
     peer = new Peer(LRQ.PREFIX + room, LRQ.peerOptions());
     const mine = peer;
     peer.on('open', () => { if (peer !== mine) return; peerReady = true; idTries = 0; renderStatus(); });
-    peer.on('connection', conn => {
-      conn.on('data', d => { conn.lastSeen = Date.now(); try { handle(conn, d); } catch (e) { console.error(e); } });
-      conn.on('close', () => dropped(conn));
-      conn.on('error', () => dropped(conn));
-    });
+    peer.on('connection', accept);
     peer.on('disconnected', () => {
       if (peer !== mine || mine.destroyed) return;
       peerReady = false; renderStatus();
       setTimeout(() => { if (peer === mine && !mine.destroyed && mine.disconnected) mine.reconnect(); }, 1500);
     });
     peer.on('error', err => {
-      if (peer !== mine) return;
+      if (peer !== mine || err.type === 'peer-unavailable' || err.type === 'webrtc') return;   // one phone went away: not our problem
       if (err.type === 'unavailable-id') {
         // The code is still held (often by this page before a refresh). Wait and retry, then ask for a new code.
         if (idTries++ < 6) { setTimeout(() => { if (peer === mine) startPeer(); }, 2500); renderStatus('Reconnecting…'); }
@@ -69,18 +84,17 @@
         return;
       }
       if (mine.destroyed) { setTimeout(() => { if (peer === mine) startPeer(); }, 4000); }
-      renderStatus('No internet connection. Trying again…');
+      renderStatus(relay && relay.ready ? '' : 'No internet connection. Trying again…');
     });
   }
 
   // Both sides send a small "still here" message, so a dead phone or lost signal is noticed quickly.
   setInterval(() => {
     if (!peer) return;
-    for (const c of Object.values(peer.connections || {}).flat()) {
-      if (!c.open) continue;
-      if (c.lastSeen && Date.now() - c.lastSeen > 10000) { dropped(c); try { c.close(); } catch (e) {} } else send(c, { t: 'beat' });
+    for (const c of [...conns]) {
+      if (Date.now() - c.lastSeen > LRQ.QUIET_MS) { dropped(c); try { c.close(); } catch (e) {} } else send(c, { t: 'beat' });
     }
-  }, 3000);
+  }, LRQ.BEAT_MS);
 
   function send(conn, msg) { try { if (conn && conn.open) conn.send(msg); } catch (e) { /* phone went away */ } }
   function playerFor(conn) { for (const p of G.players.values()) if (p.conn === conn) return p; return null; }
@@ -140,6 +154,7 @@
   }
 
   function dropped(conn) {
+    conns.delete(conn);
     if (tvs.delete(conn)) tvHint();
     const p = playerFor(conn);
     if (!p) return;
@@ -286,7 +301,7 @@
   /* ---------- drawing (js/screen.js does the work; this adds the host's buttons) ---------- */
   let statusText = '';
   function renderStatus(t) {
-    statusText = t || (peerReady ? 'Ready for players' : 'Connecting…');
+    statusText = t || (peerReady || (relay && relay.ready) ? 'Ready for players' : 'Connecting…');
     const el = $('#status'); if (el) el.textContent = statusText;
   }
 
@@ -481,7 +496,6 @@
   // Phones still choosing a name get the updated list.
   function pushRoster() {
     if (!peer) return;
-    const conns = Object.values(peer.connections || {}).flat();
     for (const c of conns) if (c.open && !playerFor(c) && !tvs.has(c)) send(c, { t: 'pick', names: rosterView() });
   }
 
@@ -528,9 +542,15 @@
   });
   window.addEventListener('beforeunload', e => { if (G.phase !== 'lobby' && G.phase !== 'final') { e.preventDefault(); e.returnValue = ''; } });
 
-  // Coming back to this page after the device slept: reconnect straight away.
+  // Coming back to this page after the device slept or another app was open: the old connection may be dead, so renew it.
+  let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && peer && !peer.destroyed && peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
+    if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); return; }
+    for (const c of conns) c.lastSeen = Date.now();       // give everyone a moment before calling them gone
+    if (peer && !peer.destroyed && hiddenAt && Date.now() - hiddenAt > 5000) {
+      relay.refresh();
+      try { if (peer.disconnected) peer.reconnect(); else peer.disconnect(); } catch (e) {}
+    }
   });
 
   /* ---------- go ---------- */
@@ -542,7 +562,7 @@
     renderStatus();
     render();
     if (location.protocol === 'file:') return renderStatus('Open this from the website, not as a file.');
-    if (typeof Peer === 'undefined' || typeof RTCPeerConnection === 'undefined') return renderStatus('Could not load. Check the internet connection and refresh.');
+    if (!LRQ.canConnect()) return renderStatus('Could not load. Check the internet connection and refresh.');
     startPeer();
     LRQ.keepAwake();
   }

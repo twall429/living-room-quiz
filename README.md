@@ -34,6 +34,9 @@ Plain HTML, CSS and JavaScript on GitHub Pages, with no build step. GitHub only 
 | `tv.html` | `js/tv.js` | Display only |
 | `index.html` | `js/play.js` | Players' phones |
 
-`js/screen.js` draws the big screen for both the host and the TV. Devices connect directly to the host with WebRTC, using [PeerJS](https://peerjs.com) and its free public service to make the introduction, so everyone needs internet access.
+`js/screen.js` draws the big screen for both the host and the TV. Everyone needs internet access, because devices find each other in one of two ways:
+
+- **Direct:** [PeerJS](https://peerjs.com) and its free public service introduce the devices, which then talk to each other with WebRTC.
+- **Backup relay** (`js/relay.js`): if a direct link doesn't open within 4 seconds, messages go through three free public relays at once ([shiftr.io](https://www.shiftr.io), [EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker) and [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/)), so any one is enough. Messages are encrypted with a key made from the game code. A longer code is harder to guess.
 
 Includes PeerJS (MIT) and qrcode-generator by Kazuhiko Arase (MIT).
